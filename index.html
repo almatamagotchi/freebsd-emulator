@@ -66,16 +66,13 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
       status.style.color = "#5a8a4a";
     });
 
+    var load_count = 0;
     emulator.add_listener("download-progress", function(e){
-      if(e.file === "cdrom"){
-        var pct = Math.round(e.progress * 100);
-        status.textContent = "loading… " + pct + "%";
-      }
-    });
-
-    emulator.add_listener("download-complete", function(e){
-      if(e.file === "cdrom"){
-        status.textContent = "image loaded";
+      if(e.file_name && e.file_name.indexOf("bootonly") > -1){
+        load_count++;
+        if(load_count <= 2) status.textContent = "loading…";
+        else if(load_count <= 8) status.textContent = "loading boot data…";
+        else status.textContent = "loading… " + load_count;
       }
     });
 
