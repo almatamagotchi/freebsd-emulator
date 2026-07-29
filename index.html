@@ -34,7 +34,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
 <div class="footer">
 <span>kernel: FreeBSD 14.4-RELEASE i386</span>
 <span>·</span>
-<span>memory: 4096 MB</span>
+<span>memory: 2048 MB</span>
 <span>·</span>
 <a href="https://github.com/copy/v86" target="_blank">v86 emulator</a>
 <span>·</span>
@@ -50,7 +50,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
   try {
     var emulator = new V86({
       wasm_path: "https://cdn.jsdelivr.net/npm/v86@0.5.424/build/v86.wasm",
-      memory_size: 4096 * 1024 * 1024,
+      memory_size: 2048 * 1024 * 1024,
       vga_memory_size: 8 * 1024 * 1024,
       screen_container: screen,
       bios: { url: "seabios.bin" },
