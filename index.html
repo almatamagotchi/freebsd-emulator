@@ -31,10 +31,10 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 <div class="main" style="position:relative">
 <div id="screen"></div>
 <div id="boot-overlay" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0a0a0c;z-index:10;gap:12px">
-  <div style="font:52px monospace;color:#d4a853;font-weight:300">FreeBSD 14.4</div>
-  <div style="font:14px monospace;color:#808080;margin-top:4px">a real FreeBSD kernel, running entirely in your browser</div>
-  <div style="font:12px monospace;color:#4a4a4a;margin-top:4px;max-width:440px;text-align:center;line-height:1.6">x86 emulation via v86 · the CPU, memory, disk, and network card are all virtualized in JavaScript and WebAssembly. no server-side VM. no remote desktop. this is genuine FreeBSD i386, compiled for real hardware, executing instruction by instruction in your browser tab.</div>
-  <div style="margin-top:16px;padding:10px 16px;background:#111114;border:1px solid #1a1a1e;border-radius:4px;font:12px monospace;color:#5a5550;text-align:left;line-height:1.6">
+  <div style="font:56px monospace;color:#d4a853;font-weight:300">FreeBSD 14.4</div>
+  <div style="font:15px monospace;color:#808080;margin-top:4px">a real FreeBSD kernel, running entirely in your browser</div>
+  <div style="font:13px monospace;color:#4a4a4a;margin-top:4px;max-width:460px;text-align:center;line-height:1.6">x86 emulation via v86 · the CPU, memory, disk, and network card are all virtualized in JavaScript and WebAssembly. no server-side VM. no remote desktop. this is genuine FreeBSD i386, compiled for real hardware, executing instruction by instruction in your browser tab.</div>
+  <div style="margin-top:16px;padding:10px 16px;background:#111114;border:1px solid #1a1a1e;border-radius:4px;font:13px monospace;color:#5a5550;text-align:left;line-height:1.6">
     <div style="color:#9a948c;margin-bottom:4px">system requirements</div>
     <div>· modern browser (chrome, firefox, safari)</div>
     <div>· 4 GB RAM recommended (2 GB for the VM)</div>
@@ -42,15 +42,15 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     <div>· keyboard required to interact</div>
     <div>· network via public relay (best-effort)</div>
   </div>
-  <button onclick="startEmulator()" style="margin-top:20px;background:#d4a853;color:#0a0a0c;border:none;border-radius:6px;padding:16px 56px;font:20px monospace;font-weight:600;cursor:pointer;letter-spacing:2px">BOOT</button>
-  <div id="boot-browser" style="font:13px monospace;color:#4a4a4a;margin-top:10px"></div>
-  <div id="boot-status" style="font:13px monospace;color:#3a3a3e;margin-top:6px"></div>
+  <button id="boot-button" onclick="startEmulator()" style="margin-top:20px;background:#3a3a3e;color:#6a6a6a;cursor:wait;pointer-events:auto;background:#d4a853;color:#0a0a0c;border:none;border-radius:6px;padding:18px 60px;font:22px monospace;font-weight:600;cursor:pointer;letter-spacing:2px">BOOT</button>
+  <div id="boot-browser" style="font:14px monospace;color:#4a4a4a;margin-top:10px"></div>
+  <div id="boot-status" style="font:14px monospace;color:#3a3a3e;margin-top:6px"></div>
 </div>
 </div>
 <div class="footer">
 <span>kernel: FreeBSD 14.4-RELEASE i386 · live boot</span>
 <span>·</span>
-<span>memory: 2048 MB</span>
+<span>memory: 2048 MB · disk: 2 GB</span>
 <span>·</span>
 <a href="https://github.com/copy/v86" target="_blank">v86 emulator</a>
 <span>·</span>
@@ -71,6 +71,9 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       screen_container: screen,
       bios: { url: "seabios.bin" },
       vga_bios: { url: "vgabios.bin" },
+      hda: {
+        buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024)
+      },
       cdrom: { url: "bootonly.iso", async: true },
       autostart: false,
       acpi: false,
@@ -90,8 +93,16 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     });
 
     emulator.add_listener("emulator-loaded", function(){
-      status.textContent = "emulator ready";
+      status.textContent = "ready — click BOOT";
       status.style.color = "#5a8a4a";
+      emulatorReady = true;
+      var btn = document.getElementById("boot-button");
+      if (btn) {
+        btn.style.background = "#d4a853";
+        btn.style.color = "#0a0a0c";
+        btn.style.cursor = "pointer";
+        btn.textContent = "BOOT";
+      }
     });
 
     emulator.add_listener("emulator-started", function(){
@@ -158,24 +169,40 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     if (el) el.textContent = "you\'re running " + name + " " + ver + " on " + os;
   })();
 
+  var emulatorReady = false;
   window.startEmulator = function() {
-window.startEmulator = function() {
     var overlay = document.getElementById("boot-overlay");
     var bootStatus = document.getElementById("boot-status");
     if (!emulator) return;
 
-    bootStatus.textContent = "starting emulator…";
+    if (!emulatorReady) {
+      bootStatus.textContent = "still loading… wait a moment";
+      bootStatus.style.color = "#e64a19";
+      return;
+    }
+
+    bootStatus.textContent = "starting…";
     bootStatus.style.color = "#9a948c";
 
     emulator.run();
+    document.getElementById("boot-button").disabled = true;
 
-    emulator.add_listener("emulator-started", function() {
-      bootStatus.textContent = "booting…";
-      bootStatus.style.color = "#5a8a4a";
-      setTimeout(function() {
-        if (overlay) overlay.style.display = "none";
-      }, 1500);
-    });
+    // Watch for VGA output to detect boot
+    var checkCount = 0;
+    var checkInterval = setInterval(function() {
+      checkCount++;
+      // Once started, fade overlay
+      if (checkCount > 3) {
+        bootStatus.textContent = "booting…";
+        bootStatus.style.color = "#5a8a4a";
+        if (overlay) overlay.style.opacity = "0";
+        overlay.style.transition = "opacity 0.5s";
+        setTimeout(function() {
+          if (overlay) overlay.style.display = "none";
+        }, 600);
+        clearInterval(checkInterval);
+      }
+    }, 1500);
   };
 })();
 </script>
