@@ -45,7 +45,11 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   </div>
   <button id="boot-button" onclick="startEmulator()" style="margin-top:20px;background:#3a3a3e;color:#6a6a6a;cursor:wait;pointer-events:auto;background:#d4a853;color:#0a0a0c;border:none;border-radius:6px;padding:18px 60px;font:22px monospace;font-weight:600;cursor:pointer;letter-spacing:2px">BOOT</button>
   <div id="boot-browser" style="font:14px monospace;color:#4a4a4a;margin-top:10px"></div>
-  <div id="boot-status" style="font:14px monospace;color:#3a3a3e;margin-top:6px"></div>
+  <div style="width:260px;height:3px;background:#1a1a1e;border-radius:2px;margin-top:14px;overflow:hidden">
+    <div id="boot-progress" style="width:0%;height:100%;background:#d4a853;border-radius:2px;transition:width 0.3s"></div>
+  </div>
+  <div id="boot-progress-text" style="font:11px monospace;color:#3a3a3e;margin-top:4px"></div>
+  <div id="boot-status" style="font:14px monospace;color:#3a3a3e;margin-top:4px"></div>
 </div>
 </div>
 <div class="footer">
@@ -65,6 +69,8 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   var screen = document.getElementById("screen");
 
   try {
+    var downloadProgress = 0;
+    var downloadTotal = 0;
     var emulator = new V86({
       wasm_path: "https://cdn.jsdelivr.net/npm/v86@0.5.424/build/v86.wasm",
       memory_size: 2048 * 1024 * 1024,
@@ -86,8 +92,12 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 
     var load_count = 0;
     emulator.add_listener("download-progress", function(e){
-      if(e.file_name && e.file_name.indexOf("bootonly") > -1 || e.file_name.indexOf("FreeBSD") > -1){
+      if(e.file_name && (e.file_name.indexOf("bootonly") > -1 || e.file_name.indexOf("FreeBSD") > -1)){
         load_count++;
+        if (e.loaded && e.total) {
+          downloadProgress = e.loaded;
+          downloadTotal = e.total;
+        }
         if(load_count <= 2) status.textContent = "loading…";
         else if(load_count <= 8) status.textContent = "loading boot data…";
       }
@@ -284,18 +294,40 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       return;
     }
 
+    // Disable button immediately
+    var btn = document.getElementById("boot-button");
+    if (btn) {
+      btn.disabled = true;
+      btn.style.background = "#1a1a1e";
+      btn.style.color = "#4a4a4a";
+      btn.style.cursor = "not-allowed";
+      btn.textContent = "BOOTING…";
+    }
+
     bootStatus.textContent = "starting…";
     bootStatus.style.color = "#9a948c";
 
     emulator.run();
-    document.getElementById("boot-button").disabled = true;
+
+    // Start progress bar animation
+    var progressBar = document.getElementById("boot-progress");
+    var progressText = document.getElementById("boot-progress-text");
+    var progressInterval = setInterval(function() {
+      if (downloadTotal > 0) {
+        var pct = Math.min(100, Math.round(downloadProgress / downloadTotal * 100));
+        if (progressBar) progressBar.style.width = pct + "%";
+        if (progressText) { progressText.textContent = pct + "% loaded · " + (downloadProgress/1024/1024).toFixed(0) + " MB"; progressText.style.color = "#5a5550"; }
+      }
+    }, 200);
 
     // Watch for VGA output to detect boot
     var checkCount = 0;
     var checkInterval = setInterval(function() {
       checkCount++;
-      // Once started, fade overlay
       if (checkCount > 3) {
+        clearInterval(progressInterval);
+        if (progressBar) progressBar.style.width = "100%";
+        if (progressText) { progressText.textContent = ""; }
         bootStatus.textContent = "booting…";
         bootStatus.style.color = "#5a8a4a";
         if (overlay) overlay.style.opacity = "0";
