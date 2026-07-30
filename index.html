@@ -27,6 +27,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   <span style="flex:1"></span>
   <button onclick="sendCtrlAltDel()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer;margin-right:8px">Ctrl+Alt+Del</button>
   <button onclick="pasteToEmulator()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer">Paste</button>
+  <button onclick="saveState()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer">Save</button>
 </div>
 <div class="main" style="position:relative">
 <div id="screen"></div>
@@ -129,6 +130,83 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   };
 
   // Paste: read clipboard and type into emulator
+  // Save VM state to local file
+  window.saveState = function() {
+    if (!emulator) return;
+    try {
+      emulator.save_state(function(err, state) {
+        if (err) {
+          console.warn("save failed:", err);
+          return;
+        }
+        var blob = new Blob([state], {type: "application/octet-stream"});
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement("a");
+        a.href = url;
+        a.download = "freebsd-state-" + new Date().toISOString().slice(0,10) + ".bin";
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+    } catch(e) {
+      console.warn("save error:", e);
+    }
+  };
+
+  // Load saved state from local file
+  var savedState = null;
+  window.loadState = function(input) {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function() {
+      savedState = reader.result;
+      var st = document.getElementById("boot-status");
+      if (st) {
+        st.textContent = "state loaded (" + (file.size / 1024 / 1024).toFixed(0) + " MB) — ready";
+        st.style.color = "#5a8a4a";
+      }
+      // Recreate emulator with saved state
+      if (emulator) {
+        emulator.destroy && emulator.destroy();
+      }
+      createEmulator(savedState);
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
+  // Wrap emulator creation in a function so we can recreate with state
+  function createEmulator(initialState) {
+    if (!initialState) return;
+    emulatorReady = true;
+    emulator = new V86({
+      wasm_path: "https://cdn.jsdelivr.net/npm/v86@0.5.424/build/v86.wasm",
+      memory_size: 2048 * 1024 * 1024,
+      vga_memory_size: 8 * 1024 * 1024,
+      screen_container: document.getElementById("screen"),
+      bios: { url: "seabios.bin" },
+      vga_bios: { url: "vgabios.bin" },
+      hda: {
+        buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024)
+      },
+      initial_state: { buffer: initialState },
+      autostart: false,
+      acpi: false,
+    });
+
+    var st = document.getElementById("boot-status");
+    var btn = document.getElementById("boot-button");
+    if (btn) {
+      btn.style.background = "#d4a853";
+      btn.style.color = "#0a0a0c";
+      btn.style.cursor = "pointer";
+      btn.textContent = "RESUME";
+    }
+    if (st) {
+      st.textContent = "ready — click RESUME";
+      st.style.color = "#5a8a4a";
+    }
+  }
+
   window.pasteToEmulator = function() {
     try {
       navigator.clipboard.readText().then(function(text) {
