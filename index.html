@@ -70,12 +70,12 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       memory_size: 2048 * 1024 * 1024,
       vga_memory_size: 8 * 1024 * 1024,
       screen_container: screen,
-      bios: { url: "seabios.bin" },
-      vga_bios: { url: "vgabios.bin" },
+      bios: { url: "https://kevinmarx.org/shared/vbsd/seabios.bin" },
+      vga_bios: { url: "https://kevinmarx.org/shared/vbsd/vgabios.bin" },
       hda: {
         buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024)
       },
-      cdrom: { url: "bootonly.iso", async: true },
+      cdrom: { url: "https://kevinmarx.org/shared/vbsd/FreeBSD-14.4-RELEASE-i386-bootonly.iso", async: true },
       autostart: false,
       acpi: false,
       net_device: {
@@ -86,7 +86,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 
     var load_count = 0;
     emulator.add_listener("download-progress", function(e){
-      if(e.file_name && e.file_name.indexOf("bootonly") > -1){
+      if(e.file_name && e.file_name.indexOf("bootonly") > -1 || e.file_name.indexOf("FreeBSD") > -1){
         load_count++;
         if(load_count <= 2) status.textContent = "loading…";
         else if(load_count <= 8) status.textContent = "loading boot data…";
@@ -208,8 +208,8 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       memory_size: 2048 * 1024 * 1024,
       vga_memory_size: 8 * 1024 * 1024,
       screen_container: document.getElementById("screen"),
-      bios: { url: "seabios.bin" },
-      vga_bios: { url: "vgabios.bin" },
+      bios: { url: "https://kevinmarx.org/shared/vbsd/seabios.bin" },
+      vga_bios: { url: "https://kevinmarx.org/shared/vbsd/vgabios.bin" },
       hda: {
         buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024)
       },
