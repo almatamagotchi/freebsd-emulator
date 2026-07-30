@@ -22,14 +22,14 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
 <body>
 <div class="topbar">
 <h1>FreeBSD 14.4</h1>
-<span class="info">pre-installed system · x86 emulation via v86</span>
+<span class="info">FreeBSD 14.4 live · x86 emulation via v86</span>
 <span class="status" id="status">starting…</span>
 </div>
 <div class="main">
 <div id="screen"></div>
 </div>
 <div class="footer">
-<span>kernel: FreeBSD 14.4-RELEASE i386 · pre-installed</span>
+<span>kernel: FreeBSD 14.4-RELEASE i386 · live boot</span>
 <span>·</span>
 <span>memory: 2048 MB</span>
 <span>·</span>
@@ -52,7 +52,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
       screen_container: screen,
       bios: { url: "seabios.bin" },
       vga_bios: { url: "vgabios.bin" },
-      hda: { url: "freebsd.img", async: true },
+      cdrom: { url: "bootonly.iso", async: true },
       autostart: true,
       acpi: false,
     });
