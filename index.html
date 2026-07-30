@@ -28,8 +28,14 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   <button onclick="sendCtrlAltDel()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer;margin-right:8px">Ctrl+Alt+Del</button>
   <button onclick="pasteToEmulator()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer">Paste</button>
 </div>
-<div class="main">
+<div class="main" style="position:relative">
 <div id="screen"></div>
+<div id="boot-overlay" style="position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0a0a0c;z-index:10;gap:12px">
+  <div style="font:48px monospace;color:#d4a853;font-weight:300">FreeBSD 14.4</div>
+  <div style="font:14px monospace;color:#5a5550">i386 · 2048 MB · x86 emulation</div>
+  <button onclick="startEmulator()" style="margin-top:24px;background:#d4a853;color:#0a0a0c;border:none;border-radius:6px;padding:14px 48px;font:18px monospace;font-weight:600;cursor:pointer;letter-spacing:2px">BOOT</button>
+  <div id="boot-status" style="font:12px monospace;color:#3a3a3e;margin-top:8px"></div>
+</div>
 </div>
 <div class="footer">
 <span>kernel: FreeBSD 14.4-RELEASE i386 · live boot</span>
@@ -56,7 +62,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       bios: { url: "seabios.bin" },
       vga_bios: { url: "vgabios.bin" },
       cdrom: { url: "bootonly.iso", async: true },
-      autostart: true,
+      autostart: false,
       acpi: false,
     });
 
@@ -102,7 +108,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     try {
       navigator.clipboard.readText().then(function(text) {
         if (text && emulator) {
-          emulator.serial0_send && emulator.serial0_send(text);
+          emulator.keyboard_send_text(text);
         }
       }).catch(function() {
         status.textContent = "clipboard access denied — click page and paste with Ctrl+V";
@@ -116,6 +122,25 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       status.textContent = "paste not supported in this browser";
       status.style.color = "#e64a19";
     }
+  };
+  // Boot button — start the emulator on click
+  window.startEmulator = function() {
+    var overlay = document.getElementById("boot-overlay");
+    var bootStatus = document.getElementById("boot-status");
+    if (!emulator) return;
+
+    bootStatus.textContent = "starting emulator…";
+    bootStatus.style.color = "#9a948c";
+
+    emulator.run();
+
+    emulator.add_listener("emulator-started", function() {
+      bootStatus.textContent = "booting…";
+      bootStatus.style.color = "#5a8a4a";
+      setTimeout(function() {
+        if (overlay) overlay.style.display = "none";
+      }, 1500);
+    });
   };
 })();
 </script>
