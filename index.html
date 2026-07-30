@@ -6,7 +6,7 @@
 <title>FreeBSD · in your browser</title>
 <style>
 *{margin:0;padding:0;box-sizing:border-box}
-body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;display:flex;flex-direction:column;height:100vh;overflow:hidden}
 .topbar{background:#111114;border-bottom:1px solid #1a1a1e;padding:10px 20px;display:flex;align-items:center;gap:16px;flex-shrink:0}
 .topbar h1{font-size:16px;font-weight:500;color:#d4a853}
 .topbar .info{color:#9a948c;font-size:13px;flex:1}
@@ -24,6 +24,9 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
 <h1>FreeBSD 14.4</h1>
 <span class="info">FreeBSD 14.4 live · x86 emulation via v86</span>
 <span class="status" id="status">starting…</span>
+  <span style="flex:1"></span>
+  <button onclick="sendCtrlAltDel()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer;margin-right:8px">Ctrl+Alt+Del</button>
+  <button onclick="pasteToEmulator()" style="background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 10px;font:12px monospace;cursor:pointer">Paste</button>
 </div>
 <div class="main">
 <div id="screen"></div>
@@ -84,6 +87,36 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px system-ui;display:flex;flex-dire
     status.textContent = "error: " + e.message;
     status.style.color = "#e64a19";
   }
+
+  // Ctrl+Alt+Del: send Ctrl+Alt+Delete key sequence
+  window.sendCtrlAltDel = function() {
+    if (!emulator) return;
+    emulator.keyboard_send_scancodes([
+      0x1D, 0x38, 0x53, // press Ctrl, Alt, Delete
+      0xD3, 0xB8, 0x9D  // release Delete, Alt, Ctrl
+    ]);
+  };
+
+  // Paste: read clipboard and type into emulator
+  window.pasteToEmulator = function() {
+    try {
+      navigator.clipboard.readText().then(function(text) {
+        if (text && emulator) {
+          emulator.serial0_send && emulator.serial0_send(text);
+        }
+      }).catch(function() {
+        status.textContent = "clipboard access denied — click page and paste with Ctrl+V";
+        status.style.color = "#e64a19";
+        setTimeout(function() {
+          status.textContent = "booting…";
+          status.style.color = "#5a8a4a";
+        }, 3000);
+      });
+    } catch(e) {
+      status.textContent = "paste not supported in this browser";
+      status.style.color = "#e64a19";
+    }
+  };
 })();
 </script>
 </body>
