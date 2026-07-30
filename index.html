@@ -43,7 +43,7 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     <div>· keyboard required to interact</div>
     <div>· network via public relay (best-effort)</div>
   </div>
-  <button id="boot-button" onclick="startEmulator()" disabled style="margin-top:20px;background:#2a2a2e;color:#5a5a5a;cursor:not-allowed;border:none;border-radius:6px;padding:18px 60px;font:22px monospace;font-weight:600;letter-spacing:2px">LOADING…</button>
+  <button id="boot-button" onclick="startEmulator()" style="margin-top:20px;background:#d4a853;color:#0a0a0c;border:none;border-radius:6px;padding:18px 60px;font:22px monospace;font-weight:600;cursor:pointer;letter-spacing:2px">BOOT</button>
   <div id="boot-browser" style="font:14px monospace;color:#4a4a4a;margin-top:10px"></div>
   <div id="boot-status" style="font:14px monospace;color:#3a3a3e;margin-top:6px"></div>
 </div>
@@ -86,31 +86,41 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 
     var load_count = 0;
     emulator.add_listener("download-progress", function(e){
-      if(e.file_name && e.file_name.indexOf("bootonly") > -1 || e.file_name.indexOf("FreeBSD") > -1){
+      var name = e.file_name || e.file || "";
+      if(name.indexOf("bootonly") > -1 || name.indexOf("FreeBSD") > -1){
         load_count++;
-        if(load_count <= 2) status.textContent = "loading…";
-        else if(load_count <= 8) status.textContent = "loading boot data…";
+        if (e.loaded && e.total) {
+          downloadProgress = e.loaded;
+          downloadTotal = e.total;
+          var pb = document.getElementById("boot-progress");
+          var pt = document.getElementById("boot-progress-text");
+          if (pb && pt) {
+            var pct = Math.round(downloadProgress / downloadTotal * 100);
+            pb.style.width = Math.min(100, pct) + "%";
+            pt.textContent = "loading… " + Math.min(100, pct) + "%";
+            pt.style.color = "#5a5550";
+          }
+        }
+        if(load_count <= 2) status.textContent = "loading BIOS…";
+        else status.textContent = "loading OS…";
       }
     });
 
-    emulator.add_listener(    });
+    
 
-    // Fallback: if emulator never reports loaded, force ready after 10s
+    // Enable boot button once resources load (or after timeout)
     setTimeout(function() {
-      if (!emulatorReady) {
+      var btn = document.getElementById("boot-button");
+      if (btn) {
         emulatorReady = true;
-        status.textContent = "ready (fallback)";
+        status.textContent = "ready — click BOOT";
         status.style.color = "#5a8a4a";
-        var btn = document.getElementById("boot-button");
-        if (btn) {
-          btn.disabled = false;
-          btn.style.background = "#d4a853";
-          btn.style.color = "#0a0a0c";
-          btn.style.cursor = "pointer";
-          btn.textContent = "BOOT";
-        }
+        btn.style.background = "#d4a853";
+        btn.style.color = "#0a0a0c";
+        btn.style.cursor = "pointer";
+        btn.textContent = "BOOT";
       }
-    }, 10000);
+    }, 3000);
 
     emulator.add_listener("emulator-loaded", function(){
       status.textContent = "ready — click BOOT";
@@ -295,36 +305,83 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   window.startEmulator = function() {
     var overlay = document.getElementById("boot-overlay");
     var bootStatus = document.getElementById("boot-status");
+    var btn = document.getElementById("boot-button");
+    var progressBar = document.getElementById("boot-progress");
+    var progressText = document.getElementById("boot-progress-text");
+    
     if (!emulator) return;
 
-    if (!emulatorReady) {
-      bootStatus.textContent = "still loading… wait a moment";
-      bootStatus.style.color = "#e64a19";
-      return;
+    // Disable button
+    if (btn) {
+      btn.style.background = "#1a1a1e";
+      btn.style.color = "#4a4a4a";
+      btn.style.cursor = "not-allowed";
+      btn.textContent = "BOOTING…";
+      btn.onclick = null;
     }
 
     bootStatus.textContent = "starting…";
     bootStatus.style.color = "#9a948c";
 
-    emulator.run();
-    document.getElementById("boot-button").disabled = true;
+    // Destroy the preload emulator (fake screen div) and create a real one
+    emulator.destroy && emulator.destroy();
 
-    // Watch for VGA output to detect boot
-    var checkCount = 0;
-    var checkInterval = setInterval(function() {
-      checkCount++;
-      // Once started, fade overlay
-      if (checkCount > 3) {
-        bootStatus.textContent = "booting…";
-        bootStatus.style.color = "#5a8a4a";
-        if (overlay) overlay.style.opacity = "0";
-        overlay.style.transition = "opacity 0.5s";
-        setTimeout(function() {
-          if (overlay) overlay.style.display = "none";
-        }, 600);
-        clearInterval(checkInterval);
+    emulator = new V86({
+      wasm_path: "https://cdn.jsdelivr.net/npm/v86@0.5.424/build/v86.wasm",
+      memory_size: 2048 * 1024 * 1024,
+      vga_memory_size: 8 * 1024 * 1024,
+      screen_container: document.getElementById("screen"),
+      bios: { url: "https://kevinmarx.org/shared/vbsd/seabios.bin" },
+      vga_bios: { url: "https://kevinmarx.org/shared/vbsd/vgabios.bin" },
+      cdrom: { url: "https://kevinmarx.org/shared/vbsd/FreeBSD-14.4-RELEASE-i386-bootonly.iso", async: true },
+      hda: { buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024) },
+      autostart: true,
+      acpi: false,
+      net_device: {
+        relay_url: "wss://relay.widgetry.org/",
+        type: "ne2k"
+      },
+    });
+
+    // Show boot progress
+    var bootTimer = setInterval(function() {
+      if (downloadTotal > 0) {
+        var pct = Math.min(100, Math.round(downloadProgress / downloadTotal * 100));
+        if (progressBar) progressBar.style.width = pct + "%";
+        if (progressText) {
+          progressText.textContent = "loading OS… " + pct + "%";
+          progressText.style.color = "#5a5550";
+        }
       }
-    }, 1500);
+    }, 200);
+
+    emulator.add_listener("emulator-started", function() {
+      bootStatus.textContent = "booting…";
+      bootStatus.style.color = "#5a8a4a";
+      clearInterval(bootTimer);
+      if (progressBar) progressBar.style.width = "100%";
+      if (progressText) progressText.textContent = "";
+      // Fade overlay after boot starts
+      setTimeout(function() {
+        if (overlay) {
+          overlay.style.opacity = "0";
+          overlay.style.transition = "opacity 0.8s";
+          setTimeout(function() {
+            if (overlay) overlay.style.display = "none";
+          }, 1000);
+        }
+      }, 2000);
+    });
+
+    emulator.add_listener("download-progress", function(e){
+      var name = e.file_name || e.file || "";
+      if(name.indexOf("bootonly") > -1 || name.indexOf("FreeBSD") > -1){
+        if (e.loaded && e.total) {
+          downloadProgress = e.loaded;
+          downloadTotal = e.total;
+        }
+      }
+    });
   };
 })();
 </script>
