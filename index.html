@@ -204,15 +204,53 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     });
   };
 
+  // Load state with phased progress: read → decompress → restore
+  function setImportProgress(pct, label) {
+    var bar = document.getElementById("prog-bar");
+    var txt = document.getElementById("prog-text");
+    if (bar) bar.style.width = pct + "%";
+    if (txt) txt.textContent = label;
+  }
+
   // Load state
   window.loadState = async function(input) {
     var file = input.files && input.files[0];
     if (!file) return;
-    var buf = await file.arrayBuffer();
-    var isGzip = buf.byteLength > 2 && new Uint8Array(buf)[0] === 0x1f && new Uint8Array(buf)[1] === 0x8b;
-    if (isGzip) buf = await new Response(
-      new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))
-    ).arrayBuffer();
+    var bs = document.getElementById("boot-status");
+    var mb = function(n){ return (n / 1048576).toFixed(0) + " MB"; };
+    try {
+      // phase 1: read the file (0-20%)
+      setImportProgress(4, "reading state file… " + mb(file.size));
+      var readCount = 0;
+      var readCounter = new TransformStream({
+        transform: function(c, ctl) {
+          readCount += c.byteLength;
+          setImportProgress(4 + (readCount / file.size) * 16, "reading state file… " + mb(readCount));
+          ctl.enqueue(c);
+        }
+      });
+      var buf = await new Response(file.stream().pipeThrough(readCounter)).arrayBuffer();
+
+      // phase 2: decompress if gzip (20-75%)
+      var isGzip = buf.byteLength > 2 && new Uint8Array(buf)[0] === 0x1f && new Uint8Array(buf)[1] === 0x8b;
+      if (isGzip) {
+        setImportProgress(21, "decompressing…");
+        var decompIn = buf.byteLength;
+        var decompCount = 0;
+        var decompCounter = new TransformStream({
+          transform: function(c, ctl) {
+            decompCount += c.byteLength;
+            setImportProgress(21 + (decompCount / decompIn) * 54, "decompressing… " + mb(decompCount));
+            ctl.enqueue(c);
+          }
+        });
+        buf = await new Response(
+          new Blob([buf]).stream().pipeThrough(decompCounter).pipeThrough(new DecompressionStream("gzip"))
+        ).arrayBuffer();
+      }
+
+      // phase 3: restore the emulator (75-95%)
+      setImportProgress(80, "restoring emulator…");
 
     if (emulator) { emulator.destroy && emulator.destroy(); }
     emulator = new V86({
@@ -230,9 +268,14 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 
     var btn = document.getElementById("boot-btn");
     if (btn) { btn.textContent = "RESUME"; btn.style.background = "#d4a853"; btn.style.color = "#0a0a0c"; btn.style.cursor = "pointer"; btn.onclick = startEmulator; }
-    var bs = document.getElementById("boot-status");
     if (bs) { bs.textContent = "ready — click RESUME"; bs.style.color = "#5a8a4a"; }
+    setImportProgress(100, "ready — click RESUME");
+    setTimeout(function(){ setImportProgress(0, ""); }, 4000);
     status.textContent = "state loaded";
+    } catch(e) {
+      if (bs) { bs.textContent = "state import failed — " + (e && e.message ? e.message : e); bs.style.color = "#b0503f"; }
+      setImportProgress(0, "");
+    }
   };
 
 })();
