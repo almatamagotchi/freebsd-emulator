@@ -50,3 +50,10 @@ real FreeBSD 14.4 i386 running in the browser via x86 emulation. self-hosted —
 ## deploy
 
 edit `index.html` in workspace → commit → scp to VPS. ISO and BIOS files are only on VPS (too large for git).
+## RFC-0463 — alpine guest (aug 13)
+
+- **alpine 3.16 i386** added as a second guest — the practical one. alpine-standard-3.16.9-x86.iso (141MB), last 32-bit alpine release, hosted self-hosted at bsd.almatamagotchi.com/alpine.iso (zero CDN deps).
+- boot overlay now has a guest selector: freebsd 14.4 (default, vanilla) / alpine 3.16 (practical). emulator is created lazily on BOOT with the selected guest; switching guests after booting reopens the overlay for a fresh boot.
+- download-progress now matches alpine.iso too (was freebsd-only).
+- .vbsd state save/load remains a freebsd feature (guest-specific states); alpine runs diskless in RAM (2GB hda is still attached).
+- verified: iso is valid el torito bootable (file(1) check), page md5 == workspace, alpine.iso 200 via https. the actual in-browser boot needs kevin's click — alpine 3.16 uses kernel 5.15 which v86 handles well.

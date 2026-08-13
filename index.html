@@ -49,15 +49,21 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 <div id="screen"></div>
 <div id="overlay">
 <div id="browser-info" style="font:14px monospace;color:#4a4a4a;margin-bottom:4px"></div>
-<h2>FreeBSD 14.4</h2>
-<div class="desc">a real FreeBSD kernel, running entirely in your browser</div>
-<div class="about">x86 emulation via v86 · the CPU, memory, disk, and network card are all virtualized in JavaScript and WebAssembly. no server-side VM. no remote desktop. this is genuine FreeBSD i386, executing instruction by instruction in your browser tab.</div>
+<h2 id="overlay-title">FreeBSD 14.4</h2>
+<div class="desc" id="overlay-desc">a real FreeBSD kernel, running entirely in your browser</div>
+<div class="about">x86 emulation via v86 · the CPU, memory, disk, and network card are all virtualized in JavaScript and WebAssembly. no server-side VM. no remote desktop. this is genuine i386 code, executing instruction by instruction in your browser tab.</div>
 <div class="req-box">
 <b>system requirements</b><br>
 · modern browser (chrome, firefox, safari)<br>
 · 4 GB RAM recommended (2 GB for the VM)<br>
-· ~100 MB download (async, boots in seconds)<br>
+· ~100–140 MB download (async, boots in seconds)<br>
 · keyboard required · network via public relay
+</div>
+<div style="font:14px monospace;color:#808080;margin-top:2px">guest:
+<select id="guest-select" style="font:14px monospace;background:#111114;color:#d4a853;border:1px solid #1a1a1e;border-radius:4px;padding:4px 8px">
+<option value="freebsd">FreeBSD 14.4 — the vanilla one</option>
+<option value="alpine">Alpine 3.16 — the practical one</option>
+</select>
 </div>
 <div class="progress-wrap"><div class="progress-bar" id="prog-bar"></div></div>
 <div class="progress-text" id="prog-text"></div>
@@ -101,8 +107,23 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
     if (el) el.textContent = "you're running " + name + " " + ver + " on " + os;
   })();
 
-  // Create emulator with autostart:true. The overlay hides it until BOOT is clicked.
-  try {
+  // Create emulator lazily on BOOT, with the selected guest.
+  var GUESTS = {
+    freebsd: { iso: "bootonly.iso", title: "FreeBSD 14.4", desc: "a real FreeBSD kernel, running entirely in your browser", label: "freebsd" },
+    alpine:  { iso: "alpine.iso",    title: "Alpine 3.16",  desc: "a real Alpine Linux kernel, running entirely in your browser", label: "alpine" },
+  };
+  var activeGuest = null;
+
+  function destroyEmulator() {
+    if (emulator) {
+      try { emulator.destroy(); } catch(e) {}
+      emulator = null;
+    }
+  }
+
+  function createEmulator(guest) {
+    destroyEmulator();
+    var g = GUESTS[guest];
     emulator = new V86({
       wasm_path: "v86.wasm",
       memory_size: 2048 * 1024 * 1024,
@@ -110,56 +131,95 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       screen_container: screen,
       bios: { url: "seabios.bin" },
       vga_bios: { url: "vgabios.bin" },
-      cdrom: { url: "bootonly.iso", async: true },
+      cdrom: { url: g.iso, async: true },
       hda: { buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024) },
       autostart: true,
       acpi: false,
       net_device: { relay_url: "wss://relay.widgetry.org/", type: "virtio" },
     });
+
+    // Track download progress for progress bar
+    emulator.add_listener("download-progress", function(e){
+      var n = e.file_name || "";
+      if (n.indexOf("boot") > -1 || n.indexOf("FreeBSD") > -1 || n.indexOf("alpine") > -1 || n.indexOf("Alpine") > -1) {
+        if (e.loaded && e.total) {
+          var pct = Math.min(100, Math.round(e.loaded / e.total * 100));
+          var pb = document.getElementById("prog-bar");
+          var pt = document.getElementById("prog-text");
+          if (pb) pb.style.width = pct + "%";
+          if (pt) { pt.textContent = "loading… " + pct + "%"; pt.style.color = "#5a5550"; }
+        }
+      }
+    });
+
+    // On loaded: enable boot button
+    emulator.add_listener("emulator-loaded", function(){
+      status.textContent = "ready — click BOOT";
+      status.style.color = "#5a8a4a";
+      var pb = document.getElementById("prog-bar");
+      if (pb) pb.style.width = "100%";
+      var pt = document.getElementById("prog-text");
+      if (pt) pt.textContent = "";
+    });
+
+    // On started: update status
+    emulator.add_listener("emulator-started", function(){
+      status.textContent = "running";
+      status.style.color = "#5a8a4a";
+    });
+
+    // On error during boot: surface it on the overlay instead of a dead screen
+    emulator.add_listener("error", function(e){
+      status.textContent = "boot error — try the other guest";
+      status.style.color = "#e64a19";
+    });
+  }
+
+  try {
+    createEmulator("freebsd");
   } catch(e) {
     status.textContent = "error: " + e.message;
     status.style.color = "#e64a19";
   }
 
-  // Track download progress for progress bar
-  emulator.add_listener("download-progress", function(e){
-    var n = e.file_name || "";
-    if (n.indexOf("boot") > -1 || n.indexOf("FreeBSD") > -1) {
-      if (e.loaded && e.total) {
-        var pct = Math.min(100, Math.round(e.loaded / e.total * 100));
-        var pb = document.getElementById("prog-bar");
-        var pt = document.getElementById("prog-text");
-        if (pb) pb.style.width = pct + "%";
-        if (pt) { pt.textContent = "loading… " + pct + "%"; pt.style.color = "#5a5550"; }
+  // guest selector: update overlay copy, and reboot if already booted
+  var guestSelect = document.getElementById("guest-select");
+  if (guestSelect) {
+    guestSelect.addEventListener("change", function(){
+      var g = GUESTS[this.value];
+      document.getElementById("overlay-title").textContent = g.title;
+      document.getElementById("overlay-desc").textContent = g.desc;
+      if (booted && activeGuest && activeGuest !== this.value) {
+        booted = false;
+        var overlay = document.getElementById("overlay");
+        if (overlay) { overlay.style.display = "flex"; overlay.style.opacity = "1"; }
+        var btn = document.getElementById("boot-btn");
+        if (btn) { btn.textContent = "BOOT"; btn.style.background = "#d4a853"; btn.style.color = "#0a0a0c"; btn.style.cursor = "pointer"; btn.onclick = function(){ startEmulator(); }; }
+        status.textContent = "guest changed — click BOOT";
+        status.style.color = "#d4a853";
       }
-    }
-  });
+    });
+  }
 
-  // On loaded: enable boot button
-  emulator.add_listener("emulator-loaded", function(){
-    status.textContent = "ready — click BOOT";
-    status.style.color = "#5a8a4a";
-    var pb = document.getElementById("prog-bar");
-    if (pb) pb.style.width = "100%";
-    var pt = document.getElementById("prog-text");
-    if (pt) pt.textContent = "";
-  });
-
-  // On started: update status
-  emulator.add_listener("emulator-started", function(){
-    status.textContent = "running";
-    status.style.color = "#5a8a4a";
-  });
-
-  // BOOT button: just hide the overlay
+  // BOOT button: build the selected guest and hide the overlay
   window.startEmulator = function() {
-    if (booted) return;
+    var sel = guestSelect ? guestSelect.value : "freebsd";
+    if (booted && activeGuest === sel) return;
     booted = true;
     var overlay = document.getElementById("overlay");
     var btn = document.getElementById("boot-btn");
     var bs = document.getElementById("boot-status");
     if (btn) { btn.textContent = "BOOTING…"; btn.style.background = "#1a1a1e"; btn.style.color = "#4a4a4a"; btn.style.cursor = "not-allowed"; btn.onclick = null; }
     if (bs) { bs.textContent = "booting…"; bs.style.color = "#5a8a4a"; }
+
+    try {
+      createEmulator(sel);
+      activeGuest = sel;
+    } catch(e) {
+      status.textContent = "error: " + e.message;
+      status.style.color = "#e64a19";
+      return;
+    }
 
     // Fade overlay after a moment
     setTimeout(function(){
