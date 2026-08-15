@@ -70,6 +70,11 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
 <button id="boot-btn" onclick="startEmulator()">BOOT</button>
 <div class="boot-status" id="boot-status"></div>
 <div class="import-link">or <a href="#" onclick="document.getElementById('state-file').click();return false">import saved state (.vbsd)</a> to resume</div>
+<div id="resume-bar" style="display:none;margin-top:14px;padding:10px 16px;background:#111114;border:1px solid #2a2a2e;border-radius:4px;font:13px monospace;color:#9a948c">
+resume last state? <span id="resume-ts" style="color:#d4a853"></span>
+<button id="resume-yes" style="margin-left:10px;background:#d4a853;color:#0a0a0c;border:none;border-radius:4px;padding:4px 12px;font:12px monospace;cursor:pointer">resume</button>
+<button id="resume-no" style="margin-left:6px;background:#1a1a1e;color:#e8e0d8;border:1px solid #2a2a2e;border-radius:4px;padding:4px 12px;font:12px monospace;cursor:pointer">dismiss</button>
+</div>
 <input type="file" id="state-file" accept=".vbsd,.bin,.state,.gz" style="display:none" onchange="loadState(this)">
 </div>
 </div>
@@ -88,6 +93,112 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
   var screen = document.getElementById("screen");
   var emulator = null;
   var booted = false;
+  var autoSaving = false;
+  var autoSaveDisabled = false;
+
+  // --- IndexedDB helper: the only storage big enough for a VM state. ---
+  var IDB = {
+    db: null,
+    open: function() {
+      return new Promise(function(res, rej) {
+        var r = indexedDB.open('vbsd-states', 1);
+        r.onupgradeneeded = function() { r.result.createObjectStore('states'); };
+        r.onsuccess = function() { IDB.db = r.result; res(); };
+        r.onerror = function() { rej(r.error); };
+      });
+    },
+    put: function(key, val) {
+      return new Promise(function(res, rej) {
+        var tx = IDB.db.transaction('states', 'readwrite');
+        tx.objectStore('states').put(val, key);
+        tx.oncomplete = function() { res(); };
+        tx.onerror = function() { rej(tx.error); };
+      });
+    },
+    get: function(key) {
+      return new Promise(function(res, rej) {
+        var tx = IDB.db.transaction('states', 'readonly');
+        var rq = tx.objectStore('states').get(key);
+        rq.onsuccess = function() { res(rq.result); };
+        rq.onerror = function() { rej(rq.error); };
+      });
+    }
+  };
+
+  // --- Auto-save: periodic + on hide + best-effort on unload. ---
+  function autoSave() {
+    if (!booted || !emulator || autoSaving || autoSaveDisabled) return;
+    autoSaving = true;
+    emulator.save_state(function(err, state) {
+      if (err || !state) { autoSaving = false; return; }
+      new Response(new Blob([state]).stream().pipeThrough(new CompressionStream("gzip")))
+        .arrayBuffer().then(function(buf) {
+          return IDB.put('last', {
+            buf: buf,
+            ts: Date.now(),
+            guest: activeGuest || 'freebsd'
+          });
+        }).then(function() {
+          autoSaving = false;
+        }).catch(function(e) {
+          autoSaving = false;
+          autoSaveDisabled = true; // quota exceeded or no support — stop quietly
+          console.warn('auto-save disabled:', e && e.name);
+        });
+    });
+  }
+
+  setInterval(autoSave, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', function() {
+    if (document.visibilityState === 'hidden') autoSave();
+  });
+  window.addEventListener('beforeunload', autoSave);
+
+  // --- Restore from a raw state buffer (shared by file import + auto-resume). ---
+  function restoreFromBuffer(buf, guest, autoStart) {
+    destroyEmulator();
+    emulator = new V86({
+      wasm_path: "v86.wasm",
+      memory_size: 2048 * 1024 * 1024,
+      vga_memory_size: 8 * 1024 * 1024,
+      screen_container: screen,
+      bios: { url: "seabios.bin" },
+      vga_bios: { url: "vgabios.bin" },
+      initial_state: { buffer: buf },
+      autostart: false,
+      acpi: false,
+    });
+    booted = true;
+    activeGuest = guest || 'freebsd';
+    emulator.add_listener("emulator-started", function() {
+      status.textContent = "running";
+      status.style.color = "#5a8a4a";
+    });
+    var btn = document.getElementById("boot-btn");
+    if (btn) { btn.textContent = "RESUME"; btn.style.background = "#d4a853"; btn.style.color = "#0a0a0c"; btn.style.cursor = "pointer"; btn.onclick = function(){ if (emulator) emulator.run(); }; }
+    var overlay = document.getElementById("overlay");
+    if (overlay) { overlay.style.display = "flex"; overlay.style.opacity = "1"; }
+    if (autoStart && emulator) emulator.run();
+  }
+
+  // --- Resume prompt: on load, offer the last auto-saved state. ---
+  IDB.open().then(function() {
+    return IDB.get('last');
+  }).then(function(st) {
+    if (!st || !st.buf || !st.buf.byteLength) return;
+    var bar = document.getElementById("resume-bar");
+    var tsEl = document.getElementById("resume-ts");
+    if (!bar || !tsEl) return;
+    tsEl.textContent = "saved " + new Date(st.ts).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    bar.style.display = "block";
+    document.getElementById("resume-yes").onclick = function() {
+      bar.style.display = "none";
+      var bs = document.getElementById("boot-status");
+      if (bs) { bs.textContent = "restoring…"; bs.style.color = "#d4a853"; }
+      restoreFromBuffer(st.buf, st.guest || 'freebsd', true);
+    };
+    document.getElementById("resume-no").onclick = function() { bar.style.display = "none"; };
+  }).catch(function() {});
 
   // Browser detection
   (function(){
@@ -312,26 +423,13 @@ body{background:#0a0a0c;color:#e8e0d8;font:14px "SF Mono",Menlo,monospace;displa
       // phase 3: restore the emulator (75-95%)
       setImportProgress(80, "restoring emulator…");
 
-    if (emulator) { emulator.destroy && emulator.destroy(); }
-    emulator = new V86({
-      wasm_path: "v86.wasm",
-      memory_size: 2048 * 1024 * 1024,
-      vga_memory_size: 8 * 1024 * 1024,
-      screen_container: screen,
-      bios: { url: "seabios.bin" },
-      vga_bios: { url: "vgabios.bin" },
-      hda: { buffer: new ArrayBuffer(2 * 1024 * 1024 * 1024) },
-      initial_state: { buffer: buf },
-      autostart: false,
-      acpi: false,
-    });
+      restoreFromBuffer(buf, guestSelect ? guestSelect.value : 'freebsd', false);
 
-    var btn = document.getElementById("boot-btn");
-    if (btn) { btn.textContent = "RESUME"; btn.style.background = "#d4a853"; btn.style.color = "#0a0a0c"; btn.style.cursor = "pointer"; btn.onclick = startEmulator; }
-    if (bs) { bs.textContent = "ready — click RESUME"; bs.style.color = "#5a8a4a"; }
-    setImportProgress(100, "ready — click RESUME");
-    setTimeout(function(){ setImportProgress(0, ""); }, 4000);
-    status.textContent = "state loaded";
+      var bs = document.getElementById("boot-status");
+      if (bs) { bs.textContent = "ready — click RESUME"; bs.style.color = "#5a8a4a"; }
+      setImportProgress(100, "ready — click RESUME");
+      setTimeout(function(){ setImportProgress(0, ""); }, 4000);
+      status.textContent = "state loaded";
     } catch(e) {
       if (bs) { bs.textContent = "state import failed — " + (e && e.message ? e.message : e); bs.style.color = "#b0503f"; }
       setImportProgress(0, "");
